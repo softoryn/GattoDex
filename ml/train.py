@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import random
+import shutil
 import sys
 import time
 
@@ -158,28 +159,33 @@ class Exported(nn.Module):
         return torch.softmax(f @ self.W.t() + self.b, dim=-1)
 
 
-def convert_tflite(module, size, path):
-    sample = (torch.rand(1, size, size, 3) * 255.0,)
+def convert_tflite(module, size, out_dir):
+    """Exports float TFLite, then int8 variants. Returns {variant: path}."""
     try:
-        import ai_edge_torch as aet
+        import litert_torch as lt
     except ImportError:
-        import litert_torch as aet  # newer package name
-    flags = None
+        import ai_edge_torch as lt
+    sample = (torch.rand(1, size, size, 3) * 255.0,)
+    float_path = os.path.join(out_dir, "model_float.tflite")
+    lt.convert(module.eval(), sample).export(float_path)
+    paths = {"float": float_path}
+    log(f"float model: {os.path.getsize(float_path) / 1e6:.1f} MB")
     try:
-        import tensorflow as tf
-        flags = {"optimizations": [tf.lite.Optimize.DEFAULT]}  # int8 weights, float activations
-    except Exception as e:  # noqa: BLE001
-        log("tensorflow not importable for quant flags:", e)
-    try:
-        edge = aet.convert(module.eval(), sample, _ai_edge_converter_flags=flags) if flags else aet.convert(module.eval(), sample)
-        quant = flags is not None
-    except Exception as e:  # noqa: BLE001
-        log("!! quantized conversion failed, retrying float:", repr(e)[:500])
-        edge = aet.convert(module.eval(), sample)
-        quant = False
-    edge.export(path)
-    log(f"exported {path}: {os.path.getsize(path) / 1e6:.1f} MB (int8 weights={quant})")
-    return quant
+        from ai_edge_quantizer import quantizer, recipe
+        for name, rec in (("dynamic_int8", recipe.dynamic_wi8_afp32()),
+                          ("weight_int8", recipe.weight_only_wi8_afp32())):
+            try:
+                q = quantizer.Quantizer(float_path)
+                q.load_quantization_recipe(rec)
+                p = os.path.join(out_dir, f"model_{name}.tflite")
+                q.quantize().export_model(p, overwrite=True)
+                paths[name] = p
+                log(f"{name} model: {os.path.getsize(p) / 1e6:.1f} MB")
+            except Exception as e:  # noqa: BLE001
+                log(f"!! {name} quantization failed:", repr(e)[:400])
+    except ImportError as e:
+        log("!! ai_edge_quantizer unavailable:", e)
+    return paths
 
 
 def tflite_interpreter(path):
@@ -285,35 +291,43 @@ def main():
     # ---- export
     W = F.normalize(W, dim=-1)
     module = Exported(model.visual, W, b, scale, mean, std).eval()
-    tfl = os.path.join(args.out, "gattodex_model.tflite")
-    report["int8_weights"] = convert_tflite(module, size, tfl)
-    report["model_mb"] = round(os.path.getsize(tfl) / 1e6, 1)
+    work = os.path.join(args.out, "work")
+    os.makedirs(work, exist_ok=True)
+    variants = convert_tflite(module, size, work)
     with open(os.path.join(args.out, "labels.txt"), "w") as f:
         f.write("\n".join(ids) + "\n")
 
-    # ---- verify TFLite == PyTorch on real photos, using the app's preprocessing
-    it = tflite_interpreter(tfl)
-    inp, out = it.get_input_details()[0], it.get_output_details()[0]
-    log("tflite input", inp["shape"], inp["dtype"], "output", out["shape"], out["dtype"])
-    if pets:
-        sample = pets["test"][:60]
-        agree, correct_t, n = 0, 0, 0
-        t0 = time.time()
+    # ---- verify each TFLite variant against PyTorch on real photos (app-style preprocessing)
+    sample = (pets["test"][:80] if pets else [])
+    ref = []
+    with torch.no_grad():
         for img, target in sample:
             x = app_style_input(img, size)
+            ref.append((x, int(module(torch.from_numpy(x))[0].argmax()), target))
+    checks = {}
+    for name, path in variants.items():
+        it = tflite_interpreter(path)
+        inp, out = it.get_input_details()[0], it.get_output_details()[0]
+        agree = correct = 0
+        t0 = time.time()
+        for x, p_ref, target in ref:
             it.set_tensor(inp["index"], x)
             it.invoke()
-            p_t = it.get_tensor(out["index"])[0]
-            with torch.no_grad():
-                p_p = module(torch.from_numpy(x))[0].numpy()
-            agree += int(p_t.argmax() == p_p.argmax())
-            correct_t += int(ids[int(p_t.argmax())] == target)
-            n += 1
-        report["tflite_vs_torch_agreement"] = agree / n
-        report["tflite_accuracy_on_60_test_pets"] = correct_t / n
-        report["tflite_ms_per_image_ci_cpu"] = round((time.time() - t0) * 1000 / n)
-        log(f"TFLite agreement {agree}/{n}, accuracy {correct_t}/{n}")
-        assert agree / n >= 0.9, "TFLite model diverges from PyTorch!"
+            p = int(it.get_tensor(out["index"])[0].argmax())
+            agree += int(p == p_ref)
+            correct += int(ids[p] == target)
+        n = max(len(ref), 1)
+        checks[name] = {"mb": round(os.path.getsize(path) / 1e6, 1), "agreement": agree / n,
+                        "accuracy": correct / n, "ms": round((time.time() - t0) * 1000 / n)}
+        log(f"variant {name}: {checks[name]} input={inp['shape']} {inp['dtype']}")
+    report["variants"] = checks
+    chosen = next((v for v in ("dynamic_int8", "weight_int8", "float")
+                   if v in checks and (checks[v]["agreement"] >= 0.95 or not ref)), "float")
+    assert chosen in variants and (not ref or checks[chosen]["agreement"] >= 0.9), "TFLite diverges from PyTorch!"
+    shutil.copy(variants[chosen], os.path.join(args.out, "gattodex_model.tflite"))
+    report["chosen_variant"] = chosen
+    report["model_mb"] = checks.get(chosen, {}).get("mb")
+    log("chosen", chosen)
 
     with open(os.path.join(args.out, "report.json"), "w") as f:
         json.dump(report, f, indent=2)

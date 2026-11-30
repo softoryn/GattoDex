@@ -1,4 +1,5 @@
-ai-edge-torch
+litert-torch
+ai-edge-quantizer
 open_clip_torch
 timm
 datasets
