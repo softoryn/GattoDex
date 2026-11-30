@@ -1,0 +1,66 @@
+package com.gattodex.app.data
+
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class CatRecord(
+    val id: String,
+    val name: String,
+    val entryId: String,
+    val photo: String,
+    val caughtAt: Long,
+    val autoEntryId: String? = null,
+    val confidence: Float = 0f,
+)
+
+/** Tiny JSON-file store. Fast to load, zero schema overhead, writes are atomic. */
+class CatRepository(context: Context) {
+    private val file = File(context.filesDir, "cats.json")
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val mutex = Mutex()
+    private val _cats = MutableStateFlow<List<CatRecord>>(emptyList())
+    val cats: StateFlow<List<CatRecord>> = _cats.asStateFlow()
+
+    suspend fun load() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!file.exists()) return@withLock
+            runCatching { json.decodeFromString<List<CatRecord>>(file.readText()) }
+                .onSuccess { list -> _cats.value = list.sortedByDescending { it.caughtAt } }
+                .onFailure { Log.e("GattoDex", "Failed to read cats", it) }
+        }
+    }
+
+    suspend fun upsert(cat: CatRecord) = mutate { list ->
+        val i = list.indexOfFirst { it.id == cat.id }
+        if (i >= 0) list.toMutableList().also { it[i] = cat } else listOf(cat) + list
+    }
+
+    suspend fun delete(cat: CatRecord) {
+        mutate { list -> list.filterNot { it.id == cat.id } }
+        withContext(Dispatchers.IO) { File(cat.photo).delete() }
+    }
+
+    private suspend fun mutate(block: (List<CatRecord>) -> List<CatRecord>) =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val next = block(_cats.value).sortedByDescending { it.caughtAt }
+                _cats.value = next
+                val tmp = File(file.parentFile, "cats.json.tmp")
+                tmp.writeText(json.encodeToString(next))
+                if (!tmp.renameTo(file)) {
+                    file.delete(); tmp.renameTo(file)
+                }
+            }
+        }
+}

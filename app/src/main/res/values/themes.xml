@@ -1,0 +1,11 @@
+<resources>
+    <color name="gatto_bg">#FF0B0C10</color>
+    <color name="ic_launcher_background">#FF15161F</color>
+
+    <style name="Theme.GattoDex" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/gatto_bg</item>
+        <item name="android:colorBackground">@color/gatto_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
