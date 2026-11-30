@@ -8,6 +8,9 @@ curl -fsSL --retry 3 "$URL" -o "$TMP/model.zip"
 unzip -o -q "$TMP/model.zip" -d "$TMP/m"
 mkdir -p "$DEST"
 cp "$(find "$TMP/m" -name '*.tflite' | head -1)" "$DEST/cat_model.tflite"
-cp "$(find "$TMP/m" -name '*.txt' | head -1)" "$DEST/labels.txt"
+find "$TMP/m" -type f -exec ls -la {} \;
+# the label list is the largest .txt in the archive (others are notes/licenses)
+cp "$(find "$TMP/m" -name '*.txt' -type f -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)" "$DEST/labels.txt"
+wc -l "$DEST/labels.txt"
 ls -la "$DEST"
 grep -qi "siamese cat" "$DEST/labels.txt" || { echo "labels look wrong"; exit 1; }
