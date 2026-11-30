@@ -9,7 +9,55 @@ permissions:
   contents: write
 
 jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      tag: ${{ steps.hash.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: hash
+        name: Hash the ML pipeline
+        run: |
+          echo "tag=model-$(cat ml/catalog.py ml/train.py ml/requirements.txt | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - id: cached
+        name: Is this model already trained?
+        run: |
+          if gh release view "${{ steps.hash.outputs.tag }}" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"; echo "Reusing ${{ steps.hash.outputs.tag }}"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.cached.outputs.hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - if: steps.cached.outputs.hit != 'true'
+        name: Install ML toolchain
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ml/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          pip list | grep -iE "torch|tensorflow|litert|open.clip|timm|datasets"
+
+      - if: steps.cached.outputs.hit != 'true'
+        name: Train + export cat recognizer
+        run: python ml/train.py --out dist
+
+      - if: steps.cached.outputs.hit != 'true'
+        name: Publish model
+        run: |
+          gh release create "${{ steps.hash.outputs.tag }}" dist/gattodex_model.tflite dist/labels.txt dist/report.json \
+            -R "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --title "Cat recognizer ${{ steps.hash.outputs.tag }}" --notes "Auto-trained model. See report.json for accuracy."
+
   build:
+    needs: model
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +77,13 @@ jobs:
           key: gattodex-signing-key-v1
 
       - name: Download cat recognition model
-        run: ./scripts/fetch_model.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ needs.model.outputs.tag }}" -R "$GITHUB_REPOSITORY" \
+            -p gattodex_model.tflite -p labels.txt -p report.json -D app/src/main/assets --clobber
+          ls -la app/src/main/assets
+          rm app/src/main/assets/report.json
 
       - name: Set up signing key
         env:

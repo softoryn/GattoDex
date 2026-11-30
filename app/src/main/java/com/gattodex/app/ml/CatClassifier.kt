@@ -15,17 +15,21 @@ import java.nio.channels.FileChannel
 import kotlin.math.min
 
 data class Prediction(
+    /** Best dex entry, or Dex.MYSTERY_ID if it isn't confidently a cat. */
     val entryId: String,
     /** Probability of the chosen entry (0..1). */
     val confidence: Float,
-    /** Total probability mass the model put on any kind of cat. */
+    /** Total probability that the photo shows any kind of cat. */
     val catScore: Float,
+    /** Runner-up entries (id to probability), best first. */
+    val alternatives: List<Pair<String, Float>>,
 )
 
 /**
- * On-device ImageNet MobileNet (quantized). ImageNet contains 13 cat classes —
- * 5 domestic and 8 wild — which we map onto GattoDex entries. Runs in ~20-40ms
- * on a modern phone, fully offline.
+ * GattoDex recognizer: MobileCLIP image encoder + a classifier head covering every dex entry
+ * (built from text descriptions, fine-tuned on real cat photos) plus "not a cat" classes.
+ * Preprocessing and the head are baked into the model, so we only feed raw RGB pixels.
+ * Runs fully offline on the phone.
  */
 class CatClassifier(private val context: Context) {
     private var interpreter: Interpreter? = null
@@ -42,11 +46,12 @@ class CatClassifier(private val context: Context) {
         if (triedLoading) return interpreter != null
         triedLoading = true
         try {
-            interpreter = Interpreter(mapModel(), Interpreter.Options().setNumThreads(4))
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            interpreter = Interpreter(mapModel(), Interpreter.Options().setNumThreads(threads))
             labels = context.assets.open(LABELS).bufferedReader().useLines { lines ->
-                lines.map { it.substringBefore(',').trim().lowercase() }.toList()
+                lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w("GattoDex", "Cat model unavailable; auto-detect disabled", e)
             interpreter?.close()
             interpreter = null
@@ -84,9 +89,8 @@ class CatClassifier(private val context: Context) {
             if (quantIn) {
                 input.put(r.toByte()); input.put(g.toByte()); input.put(b.toByte())
             } else {
-                input.putFloat((r - 127.5f) / 127.5f)
-                input.putFloat((g - 127.5f) / 127.5f)
-                input.putFloat((b - 127.5f) / 127.5f)
+                // Model normalises internally; it expects raw 0..255 values.
+                input.putFloat(r.toFloat()); input.putFloat(g.toFloat()); input.putFloat(b.toFloat())
             }
         }
         input.rewind()
@@ -97,32 +101,33 @@ class CatClassifier(private val context: Context) {
         output.rewind()
 
         val n = outT.shape().last()
-        val scores = FloatArray(n)
+        val probs = FloatArray(n)
         if (outT.dataType() == DataType.UINT8) {
             val q = outT.quantizationParams()
             val scale = if (q.scale > 0f) q.scale else 1f / 255f
-            for (i in 0 until n) scores[i] = ((output.get().toInt() and 0xFF) - q.zeroPoint) * scale
+            for (i in 0 until n) probs[i] = ((output.get().toInt() and 0xFF) - q.zeroPoint) * scale
         } else {
-            for (i in 0 until n) scores[i] = output.float
+            for (i in 0 until n) probs[i] = output.float
         }
 
-        // Label files sometimes include a "background" class at index 0.
-        val offset = n - labels.size
-        val perEntry = HashMap<String, Float>()
+        val ranked = ArrayList<Pair<String, Float>>()
         var catScore = 0f
-        for (i in labels.indices) {
-            val entryId = Dex.labelIndex[labels[i]] ?: continue
-            val idx = i + offset
-            if (idx !in 0 until n) continue
-            val s = scores[idx]
-            catScore += s
-            perEntry[entryId] = (perEntry[entryId] ?: 0f) + s
+        var nonCatScore = 0f
+        for (i in 0 until min(n, labels.size)) {
+            val id = labels[i]
+            when {
+                id.startsWith("_") -> nonCatScore += probs[i]
+                Dex.contains(id) -> { catScore += probs[i]; ranked += id to probs[i] }
+            }
         }
-        val best = perEntry.maxByOrNull { it.value }
-        return if (best == null || catScore < MIN_CAT_SCORE) {
-            Prediction(Dex.MYSTERY_ID, catScore, catScore)
+        ranked.sortByDescending { it.second }
+        val best = ranked.firstOrNull()
+        val alternatives = ranked.drop(1).take(3).filter { it.second >= 0.03f }
+
+        return if (best == null || catScore < MIN_CAT_SCORE || nonCatScore > catScore) {
+            Prediction(Dex.MYSTERY_ID, catScore, catScore, ranked.take(3).filter { it.second >= 0.05f })
         } else {
-            Prediction(best.key, best.value, catScore)
+            Prediction(best.first, best.second, catScore, alternatives)
         }
     }
 
@@ -137,8 +142,8 @@ class CatClassifier(private val context: Context) {
     }
 
     companion object {
-        private const val MODEL = "cat_model.tflite"
+        private const val MODEL = "gattodex_model.tflite"
         private const val LABELS = "labels.txt"
-        private const val MIN_CAT_SCORE = 0.12f
+        private const val MIN_CAT_SCORE = 0.35f
     }
 }

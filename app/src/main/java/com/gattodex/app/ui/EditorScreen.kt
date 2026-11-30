@@ -155,6 +155,28 @@ fun EditorScreen(
 
             VSpace(14)
             DetectionBanner(draft)
+            if (!draft.analyzing && draft.alternatives.isNotEmpty()) {
+                VSpace(10)
+                Text("Could also be", style = MaterialTheme.typography.bodySmall, color = G.Muted, modifier = Modifier.padding(start = 4.dp))
+                VSpace(6)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    draft.alternatives.forEach { (id, p) ->
+                        val e = Dex.get(id)
+                        FilterChip(
+                            selected = draft.entryId == id,
+                            onClick = { onEntry(id) },
+                            label = { Text("${e.name} · ${(p * 100).roundToInt().coerceAtLeast(1)}%") },
+                            leadingIcon = { ColorDot(Color(e.color), 8) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = G.Card, labelColor = G.Text,
+                                selectedContainerColor = G.Accent.copy(alpha = 0.25f), selectedLabelColor = G.Text,
+                            ),
+                            border = null,
+                        )
+                    }
+                }
+            }
 
             // Type
             VSpace(20)

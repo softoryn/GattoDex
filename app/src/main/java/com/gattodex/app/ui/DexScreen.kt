@@ -24,7 +24,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -58,14 +65,17 @@ fun DexScreen(
     cats: List<CatRecord>,
     filter: DexFilter,
     onFilter: (DexFilter) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
     onOpenEntry: (String) -> Unit,
     onCamera: () -> Unit,
     onGallery: () -> Unit,
 ) {
     val byEntry = remember(cats) { cats.groupBy { it.entryId } }
-    val visible = remember(filter, byEntry) {
+    val visible = remember(filter, byEntry, query) {
+        val q = query.trim().lowercase()
         Dex.entries.filter {
-            when (filter) {
+            (q.isEmpty() || it.name.lowercase().contains(q) || dexNumber(it.number).contains(q)) && when (filter) {
                 DexFilter.ALL -> it.habitat != Habitat.MYSTERY || byEntry.containsKey(it.id)
                 DexFilter.CAUGHT -> byEntry.containsKey(it.id)
                 DexFilter.DOMESTIC -> it.habitat == Habitat.DOMESTIC
@@ -93,7 +103,7 @@ fun DexScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                DexHeader(caughtSpecies, totalSpecies, cats.size, filter, onFilter)
+                DexHeader(caughtSpecies, totalSpecies, cats.size, filter, onFilter, query, onQuery)
             }
             items(visible, key = { it.id }, contentType = { "card" }) { entry ->
                 DexCard(entry, byEntry[entry.id], onClick = { onOpenEntry(entry.id) })
@@ -101,7 +111,7 @@ fun DexScreen(
             if (visible.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        "Nothing caught yet. Point your camera at a cat!",
+                        if (query.isNotBlank()) "No cats match \"$query\"" else "Nothing caught yet. Point your camera at a cat!",
                         color = G.Muted,
                         modifier = Modifier.padding(vertical = 40.dp),
                     )
@@ -118,6 +128,8 @@ private fun DexHeader(
     catCount: Int,
     filter: DexFilter,
     onFilter: (DexFilter) -> Unit,
+    query: String,
+    onQuery: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,6 +171,23 @@ private fun DexHeader(
             )
         }
         VSpace(14)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            placeholder = { Text("Search ${total} cats") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, "Clear") }
+            },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = G.Card, unfocusedContainerColor = G.Card,
+                focusedBorderColor = G.Accent, unfocusedBorderColor = G.Outline,
+            ),
+        )
+        VSpace(10)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DexFilter.entries.forEach { f ->
                 FilterChip(

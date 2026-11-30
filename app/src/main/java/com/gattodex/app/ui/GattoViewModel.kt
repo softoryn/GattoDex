@@ -43,6 +43,7 @@ data class Draft(
     val isNew: Boolean,
     val style: NameStyle,
     val caughtAt: Long = System.currentTimeMillis(),
+    val alternatives: List<Pair<String, Float>> = emptyList(),
 )
 
 class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -55,6 +56,7 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
     var draft by mutableStateOf<Draft?>(null)
         private set
     var filter by mutableStateOf(DexFilter.ALL)
+    var query by mutableStateOf("")
 
     init {
         viewModelScope.launch { repo.load() }
@@ -114,6 +116,7 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
                 entryId = prediction?.entryId ?: Dex.MYSTERY_ID,
                 autoEntryId = prediction?.entryId,
                 confidence = prediction?.confidence ?: 0f,
+                alternatives = prediction?.alternatives.orEmpty(),
                 analyzing = false,
             )
         }

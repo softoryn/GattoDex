@@ -1,0 +1,5 @@
+ai-edge-torch
+open_clip_torch
+timm
+datasets
+pillow

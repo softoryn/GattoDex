@@ -90,6 +90,8 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
                 cats = cats,
                 filter = vm.filter,
                 onFilter = { vm.filter = it },
+                query = vm.query,
+                onQuery = { vm.query = it },
                 onOpenEntry = vm::openEntry,
                 onCamera = onCamera,
                 onGallery = onGallery,

@@ -3,8 +3,10 @@
 A Pokédex for cats. Native Android (Kotlin + Jetpack Compose), dark UI, fully offline.
 
 - 📸 **Catch** a cat with the camera or **upload** a photo
-- 🧠 **Auto-identifies** the cat on-device (TensorFlow Lite MobileNet) — domestic breeds *and* wild species like lions, tigers, lynx, snow leopards
-- ✏️ **Fix the type** if the AI gets it wrong (35 dex entries, searchable)
+- 🧠 **Auto-identifies every dex entry on-device**: all 40 wild cat species + 71 domestic breeds & coat types
+  (MobileCLIP image encoder + a classifier head built from descriptions of each cat, fine-tuned on labeled photos)
+- 🚫 Knows when it's *not* a cat (dogs, people, other animals, objects → Mystery Cat)
+- ✏️ **Fix the type** if the AI gets it wrong — top-3 suggestions are one tap away, plus searchable list
 - 🎲 **Name generator**: Medieval ⚔️, Meme 🐸, Funny 🤪, Evil 😈, Holy 😇
 - 📖 Sorted like a Pokédex with numbered entries, silhouettes for uncaught cats, and completion progress
 
@@ -17,8 +19,14 @@ Grab the latest APK from **[Releases](../../releases/latest)**.
 - Model memory-mapped from the APK, warmed up in the background; inference ~20–40 ms
 - R8 minify + resource shrinking, arm64/armv7 native libs only
 
+## How the model is made
+`ml/catalog.py` lists every cat. On push, GitHub Actions runs `ml/train.py`, which builds the
+classifier, fine-tunes it on the Oxford-IIIT Pets photos, exports a single TFLite file, checks
+it against PyTorch and publishes it (plus `report.json` with accuracy) as a `model-*` release.
+The model is only retrained when the ML files change. `python3 ml/gen_dex.py` regenerates the app's dex.
+
 ## Build locally
 ```bash
-./scripts/fetch_model.sh
+gh release download <model-tag> -p gattodex_model.tflite -p labels.txt -D app/src/main/assets
 ./gradlew assembleRelease
 ```

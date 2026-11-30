@@ -7,5 +7,5 @@ local.properties
 captures/
 *.jks
 *.keystore
-app/src/main/assets/cat_model.tflite
+app/src/main/assets/*.tflite
 app/src/main/assets/labels.txt
