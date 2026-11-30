@@ -184,7 +184,11 @@ def load_github_breeds(cap):
 def load_hf_bigcats(cap):
     """10 big/wild cat species dataset on Hugging Face."""
     from datasets import load_dataset
-    ds = load_dataset("harish03/catbreed")
+    try:
+        ds = load_dataset("harish03/catbreed", revision="refs/convert/parquet")
+    except Exception as e:  # noqa: BLE001
+        log("  big cats parquet branch failed:", repr(e)[:200])
+        ds = load_dataset("harish03/catbreed")
     items = []
     for split in ds:
         d = ds[split]
@@ -314,6 +318,35 @@ def convert_tflite(module, size, out_dir):
                 log(f"{name} model: {os.path.getsize(p) / 1e6:.1f} MB")
             except Exception as e:  # noqa: BLE001
                 log(f"!! {name} quantization failed:", repr(e)[:400])
+        # fp16 weights: half the size, practically lossless
+        try:
+            from ai_edge_quantizer import qtyping
+            q = quantizer.Quantizer(float_path)
+            cfg = qtyping.OpQuantizationConfig(
+                weight_tensor_config=qtyping.TensorQuantizationConfig(num_bits=16, dtype=qtyping.TensorDataType.FLOAT),
+                compute_precision=qtyping.ComputePrecision.FLOAT,
+                explicit_dequantize=True,
+            )
+            ops = [qtyping.TFLOperationName.ALL_SUPPORTED]
+            try:
+                q.update_quantization_recipe(regex=".*", operation_name=ops[0],
+                                             algorithm_key=quantizer.AlgorithmName.FLOAT_CASTING, op_config=cfg)
+            except Exception as e:  # noqa: BLE001
+                log("fp16 ALL_SUPPORTED rejected, using per-op:", repr(e)[:200])
+                q = quantizer.Quantizer(float_path)
+                for op in ("FULLY_CONNECTED", "CONV_2D", "DEPTHWISE_CONV_2D", "BATCH_MATMUL", "CONV_2D_TRANSPOSE"):
+                    if hasattr(qtyping.TFLOperationName, op):
+                        try:
+                            q.update_quantization_recipe(regex=".*", operation_name=getattr(qtyping.TFLOperationName, op),
+                                                         algorithm_key=quantizer.AlgorithmName.FLOAT_CASTING, op_config=cfg)
+                        except Exception as e2:  # noqa: BLE001
+                            log(f"  fp16 {op} skipped:", repr(e2)[:120])
+            p = os.path.join(out_dir, "model_fp16.tflite")
+            q.quantize().export_model(p, overwrite=True)
+            paths["fp16"] = p
+            log(f"fp16 model: {os.path.getsize(p) / 1e6:.1f} MB")
+        except Exception as e:  # noqa: BLE001
+            log("!! fp16 quantization failed:", repr(e)[:400])
     except ImportError as e:
         log("!! ai_edge_quantizer unavailable:", e)
     return paths
@@ -462,7 +495,7 @@ def main():
                         "accuracy": correct / n, "ms": round((time.time() - t0) * 1000 / n)}
         log(f"variant {name}: {checks[name]} input={inp['shape']} {inp['dtype']}")
     report["variants"] = checks
-    chosen = next((v for v in ("dynamic_int8", "weight_int8", "float")
+    chosen = next((v for v in ("dynamic_int8", "weight_int8", "fp16", "float")
                    if v in checks and (checks[v]["agreement"] >= 0.95 or not ref)), "float")
     assert chosen in variants and (not ref or checks[chosen]["agreement"] >= 0.9), "TFLite diverges from PyTorch!"
     shutil.copy(variants[chosen], os.path.join(args.out, "gattodex_model.tflite"))
