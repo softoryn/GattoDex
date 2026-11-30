@@ -31,3 +31,8 @@ The model is only retrained when the ML files change. `python3 ml/gen_dex.py` re
 gh release download <model-tag> -p gattodex_model.tflite -p labels.txt -D app/src/main/assets
 ./gradlew assembleRelease
 ```
+
+## Updates & your data
+Your cats (names, types, photos) are stored privately on the phone and are kept across updates.
+Every release is signed with the same key, so the in-app **Update** button installs over the
+existing app without losing anything. Uninstalling the app deletes its data.
