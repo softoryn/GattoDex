@@ -69,13 +69,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Keep the same signing key between builds so updates install over older versions.
-      - name: Restore signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: gattodex-signing-key-v1
-
       - name: Download cat recognition model
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,23 +78,52 @@ jobs:
           ls -la app/src/main/assets
           rm app/src/main/assets/report.json
 
+      # One permanent signing key so every update installs over the previous version
+      # (and keeps the user's cats). Prefer repo secrets; otherwise a key generated once
+      # and kept in the Actions cache (never committed to the public repo).
+      - name: Restore cached signing key
+        id: keycache
+        uses: actions/cache@v4
+        with:
+          path: .signing
+          key: gattodex-release-key-v2
+
       - name: Set up signing key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          S_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          S_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          S_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "Using release keystore"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "KEYSTORE_PASSWORD=$S_KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$S_KEY_ALIAS"
+              echo "KEY_PASSWORD=$S_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Signing with key from repo secrets"
           else
-            echo "::warning::No KEYSTORE_B64 secret - signing with the cached build key"
+            mkdir -p .signing
+            if [ ! -f .signing/release.jks ]; then
+              keytool -genkeypair -keystore .signing/release.jks -storetype PKCS12 -alias gattodex \
+                -keyalg RSA -keysize 2048 -validity 10000 -storepass gattodex -keypass gattodex \
+                -dname "CN=GattoDex" -noprompt
+              echo "::warning::Generated a NEW signing key (cache was empty)"
+            fi
+            {
+              echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/.signing/release.jks"
+              echo "KEYSTORE_PASSWORD=gattodex"
+              echo "KEY_ALIAS=gattodex"
+              echo "KEY_PASSWORD=gattodex"
+            } >> "$GITHUB_ENV"
           fi
+          keytool -list -v -keystore "$(grep KEYSTORE_PATH "$GITHUB_ENV" | tail -1 | cut -d= -f2)" \
+            -storepass "$(grep KEYSTORE_PASSWORD "$GITHUB_ENV" | tail -1 | cut -d= -f2)" | grep -m1 SHA256
 
       - name: Build release APK
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
