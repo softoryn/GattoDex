@@ -14,7 +14,8 @@ A Pokédex for cats. Native Android (Kotlin + Jetpack Compose), dark UI, fully o
 Grab the latest APK from **[Releases](../../releases/latest)**.
 
 ## Performance notes
-- No runtime permissions: camera via system camera app, gallery via the Android photo picker
+- No camera/storage permissions: camera via system camera app, gallery via the Android photo picker
+- Built-in updater: checks GitHub Releases on launch and shows an Update button only when a newer version exists
 - Images decoded already downscaled (never loads full-res bitmaps), stored as compact JPEGs
 - Model memory-mapped from the APK, warmed up in the background; inference ~20–40 ms
 - R8 minify + resource shrinking, arm64/armv7 native libs only

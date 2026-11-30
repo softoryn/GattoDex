@@ -68,6 +68,8 @@ fun DexScreen(
     query: String,
     onQuery: (String) -> Unit,
     onOpenEntry: (String) -> Unit,
+    update: UpdateState,
+    onUpdate: () -> Unit,
     onCamera: () -> Unit,
     onGallery: () -> Unit,
 ) {
@@ -102,6 +104,11 @@ fun DexScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (update !is UpdateState.None) {
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "update") {
+                    UpdateBanner(update, onUpdate)
+                }
+            }
             item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 DexHeader(caughtSpecies, totalSpecies, cats.size, filter, onFilter, query, onQuery)
             }

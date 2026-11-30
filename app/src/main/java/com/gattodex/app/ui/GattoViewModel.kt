@@ -15,6 +15,8 @@ import com.gattodex.app.data.Dex
 import com.gattodex.app.ml.CatClassifier
 import com.gattodex.app.names.NameGenerator
 import com.gattodex.app.names.NameStyle
+import com.gattodex.app.update.UpdateInfo
+import com.gattodex.app.update.Updater
 import com.gattodex.app.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,14 @@ sealed interface Screen {
     data object Dex : Screen
     data class Entry(val entryId: String) : Screen
     data object Edit : Screen
+}
+
+sealed interface UpdateState {
+    data object None : UpdateState
+    data class Available(val info: UpdateInfo) : UpdateState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
+    data class Ready(val info: UpdateInfo, val file: File) : UpdateState
+    data class Failed(val info: UpdateInfo, val message: String) : UpdateState
 }
 
 enum class DexFilter(val label: String) { ALL("All"), CAUGHT("Caught"), DOMESTIC("Domestic"), WILD("Wild") }
@@ -57,11 +67,49 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var filter by mutableStateOf(DexFilter.ALL)
     var query by mutableStateOf("")
+    var update by mutableStateOf<UpdateState>(UpdateState.None)
+        private set
 
     init {
         viewModelScope.launch { repo.load() }
         // Load the model in the background so the first scan is instant.
         viewModelScope.launch(Dispatchers.Default) { classifier.warmUp() }
+        // Quietly look for a newer release; the banner only appears if one exists.
+        viewModelScope.launch {
+            runCatching { Updater.check(app) }.getOrNull()?.let { update = UpdateState.Available(it) }
+        }
+    }
+
+    fun onUpdateClick() {
+        when (val s = update) {
+            is UpdateState.Available -> downloadUpdate(s.info)
+            is UpdateState.Failed -> downloadUpdate(s.info)
+            is UpdateState.Ready -> installUpdate(s)
+            else -> Unit
+        }
+    }
+
+    private fun downloadUpdate(info: UpdateInfo) {
+        update = UpdateState.Downloading(info, 0f)
+        viewModelScope.launch {
+            runCatching { Updater.download(app, info) { p -> update = UpdateState.Downloading(info, p) } }
+                .onSuccess { file ->
+                    val ready = UpdateState.Ready(info, file)
+                    update = ready
+                    installUpdate(ready)
+                }
+                .onFailure { update = UpdateState.Failed(info, it.message ?: "Download failed") }
+        }
+    }
+
+    private fun installUpdate(s: UpdateState.Ready) {
+        if (!Updater.canInstall(app)) {
+            Toast.makeText(app, "Allow GattoDex to install updates, then come back and tap Install", Toast.LENGTH_LONG).show()
+            Updater.openInstallPermissionSettings(app)
+            return
+        }
+        runCatching { Updater.install(app, s.file) }
+            .onFailure { update = UpdateState.Failed(s.info, "Couldn't open the installer") }
     }
 
     val current: Screen get() = stack.last()
