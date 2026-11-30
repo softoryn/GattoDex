@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import time
@@ -72,43 +73,173 @@ def text_weights(model, tokenizer, classes):
 
 
 # ----------------------------------------------------------------------------- data
+# Every loader returns lists of (image, target_id) where image is a PIL image or a file path.
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+
+
+def norm(s):
+    return re.sub(r"[^a-z]+", "_", str(s).lower()).strip("_")
+
+
+ALIASES = {}
+for _eid, _name, _d, _b in DOMESTIC + WILD:
+    ALIASES[norm(_eid)] = _eid
+    ALIASES[norm(_name)] = _eid
+ALIASES.update({
+    "havana": "havana_brown", "oriental_short_hair": "oriental_shorthair", "toyger_tiger_cat": "toyger",
+    "norwegian_forest_cat": "norwegian_forest", "african_leopard": "leopard", "lions": "lion",
+    "puma": "cougar", "mountain_lion": "cougar", "tigers": "tiger", "cheetahs": "cheetah",
+    "sphynx_hairless_cat": "sphynx", "tuxedo": "tuxedo", "calico": "calico", "tortoiseshell": "tortie",
+    "tabby": "tabby", "siamese_cat": "siamese", "persian_cat": "persian",
+})
+
+
+def map_label(raw):
+    n = norm(raw)
+    return ALIASES.get(n) or ALIASES.get(n.rstrip("s")) or ALIASES.get(n.replace("_cat", ""))
+
+
+def cap_per_class(items, cap):
+    random.shuffle(items)
+    seen, out = {}, []
+    for it in items:
+        if seen.get(it[1], 0) < cap:
+            seen[it[1]] = seen.get(it[1], 0) + 1
+            out.append(it)
+    return out
+
+
+def split_80_20(items):
+    by = {}
+    for it in items:
+        by.setdefault(it[1], []).append(it)
+    tr, te = [], []
+    for lst in by.values():
+        random.shuffle(lst)
+        k = max(1, len(lst) // 5)
+        te += lst[:k]
+        tr += lst[k:]
+    return tr, te
+
+
 def load_pets(limit_dogs):
-    """Returns {'train': [(PIL, target_id)], 'test': [...]} or None."""
-    try:
-        from datasets import load_dataset
-        ds = load_dataset("timm/oxford-iiit-pet")
-    except Exception as e:  # noqa: BLE001
-        log("!! could not load Oxford pets, zero-shot only:", repr(e)[:300])
-        return None
+    from datasets import load_dataset
+    ds = load_dataset("timm/oxford-iiit-pet")
     out = {}
     for split in ("train", "test"):
         d = ds[split]
-        log(f"pets {split}: {len(d)} rows, features={list(d.features)}")
         names = d.features["label"].names
         items, dogs = [], []
         for row in d:
-            breed = names[row["label"]].lower().replace(" ", "_").replace("-", "_")
+            breed = norm(names[row["label"]])
             if breed in PETS_TO_ID:
                 items.append((row["image"], PETS_TO_ID[breed]))
             else:
                 dogs.append((row["image"], "_dog"))
         random.shuffle(dogs)
-        items += dogs[:limit_dogs]
-        random.shuffle(items)
-        out[split] = items
-        log(f"  -> {sum(1 for _, t in items if t != '_dog')} cats, {min(len(dogs), limit_dogs)} dogs")
-    return out
+        out[split] = items + dogs[:limit_dogs]
+    return out["train"], out["test"]
+
+
+def load_github_breeds(cap):
+    """35-breed cat photo collection on GitHub (train/test folders, possibly zipped)."""
+    import subprocess
+    import zipfile
+    root = "/tmp/gh_cat_breeds"
+    if not os.path.isdir(root):
+        subprocess.run(["git", "clone", "--depth", "1",
+                        "https://github.com/Aml-Hassan-Abd-El-hamid/datasets", root], check=True, timeout=1500)
+    for dirpath, _, files in os.walk(root):
+        for f in files:
+            if f.lower().endswith(".zip"):
+                zp = os.path.join(dirpath, f)
+                dest = os.path.join(dirpath, f[:-4] + "_unzipped")
+                if not os.path.isdir(dest):
+                    with zipfile.ZipFile(zp) as z:
+                        for m in z.namelist():  # refuse path traversal
+                            if m.startswith("/") or ".." in m.split("/"):
+                                raise RuntimeError("unsafe zip member " + m)
+                        z.extractall(dest)
+    train, test, unmapped = [], [], set()
+    for dirpath, _, files in os.walk(root):
+        if "/.git" in dirpath:
+            continue
+        imgs = [f for f in files if f.lower().endswith(IMG_EXT)]
+        if not imgs:
+            continue
+        eid = map_label(os.path.basename(dirpath))
+        if not eid:
+            unmapped.add(os.path.basename(dirpath))
+            continue
+        parts = [norm(p) for p in dirpath.split(os.sep)]
+        bucket = test if any(p in ("test", "testing", "val", "valid", "validation") for p in parts) else train
+        bucket += [(os.path.join(dirpath, f), eid) for f in imgs]
+    if unmapped:
+        log("  github breeds: unmapped folders", sorted(unmapped)[:40])
+    if not test:
+        train, test = split_80_20(train)
+    return cap_per_class(train, cap), cap_per_class(test, max(20, cap // 3))
+
+
+def load_hf_bigcats(cap):
+    """10 big/wild cat species dataset on Hugging Face."""
+    from datasets import load_dataset
+    ds = load_dataset("harish03/catbreed")
+    items = []
+    for split in ds:
+        d = ds[split]
+        names = d.features["label"].names
+        for row in d:
+            eid = map_label(names[row["label"]])
+            if eid:
+                items.append((row["image"], eid))
+    tr, te = split_80_20(items)
+    return cap_per_class(tr, cap), cap_per_class(te, max(20, cap // 3))
+
+
+def load_all(args):
+    sources = {
+        "oxford_pets": lambda: load_pets(args.dogs),
+        "github_35_breeds": lambda: load_github_breeds(args.cap),
+        "hf_big_cats": lambda: load_hf_bigcats(args.cap),
+    }
+    data = {}
+    for name, fn in sources.items():
+        try:
+            tr, te = fn()
+            data[name] = (tr, te)
+            classes = sorted({t for _, t in tr})
+            log(f"source {name}: {len(tr)} train / {len(te)} test, {len(classes)} classes: {classes}")
+        except Exception as e:  # noqa: BLE001
+            log(f"!! source {name} unavailable, skipping:", repr(e)[:300])
+    return data
+
+
+def open_img(x):
+    from PIL import Image
+    if isinstance(x, str):
+        with Image.open(x) as im:
+            return im.convert("RGB")
+    return x.convert("RGB")
 
 
 @torch.no_grad()
 def embed(model, preprocess, items, bs=48):
-    feats = []
+    feats, keep = [], []
     for i in range(0, len(items), bs):
-        batch = torch.stack([preprocess(img.convert("RGB")) for img, _ in items[i:i + bs]])
-        feats.append(F.normalize(model.encode_image(batch), dim=-1))
-        if (i // bs) % 10 == 0:
+        batch, ok = [], []
+        for j, (img, _) in enumerate(items[i:i + bs]):
+            try:
+                batch.append(preprocess(open_img(img)))
+                ok.append(i + j)
+            except Exception:  # noqa: BLE001  (corrupt image)
+                pass
+        if batch:
+            feats.append(F.normalize(model.encode_image(torch.stack(batch)), dim=-1))
+            keep += ok
+        if (i // bs) % 20 == 0:
             log(f"  embedded {i + len(batch)}/{len(items)}")
-    return torch.cat(feats)
+    return torch.cat(feats), keep
 
 
 # ----------------------------------------------------------------------------- head training
@@ -202,7 +333,7 @@ def tflite_interpreter(path):
 def app_style_input(img, size):
     """Exactly what the Android app does: center square crop -> bilinear resize -> raw 0..255."""
     from PIL import Image
-    img = img.convert("RGB")
+    img = open_img(img)
     w, h = img.size
     s = min(w, h)
     img = img.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
@@ -217,6 +348,7 @@ def main():
     ap.add_argument("--model", default=os.environ.get("CLIP_MODEL", "MobileCLIP-S1"))
     ap.add_argument("--pretrained", default=os.environ.get("CLIP_PRETRAINED", "datacompdr"))
     ap.add_argument("--dogs", type=int, default=700)
+    ap.add_argument("--cap", type=int, default=130, help="max training photos per class per source")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -253,17 +385,24 @@ def main():
 
     report = {"model": f"{args.model}/{args.pretrained}", "classes": len(ids), "input_size": size}
     W, b = W0, b0
-    pets = load_pets(args.dogs)
-    if pets:
+    data = load_all(args)
+    test_sets = {}
+    if data:
         idx = {c: i for i, c in enumerate(ids)}
-        log("embedding pets train…")
-        Xtr = embed(model, preprocess, pets["train"])
-        ytr = torch.tensor([idx[t] for _, t in pets["train"]])
-        log("embedding pets test…")
-        Xte = embed(model, preprocess, pets["test"])
-        yte = torch.tensor([idx[t] for _, t in pets["test"]])
+        train_items = [it for tr, _ in data.values() for it in tr]
+        log(f"embedding {len(train_items)} training photos…")
+        Xtr, keep = embed(model, preprocess, train_items)
+        ytr = torch.tensor([idx[train_items[k][1]] for k in keep])
+        for name, (_, te) in data.items():
+            log(f"embedding {name} test ({len(te)})…")
+            Xte, keep_te = embed(model, preprocess, te)
+            test_sets[name] = (Xte, torch.tensor([idx[te[k][1]] for k in keep_te]), [te[k] for k in keep_te])
+        report["trained_classes"] = sorted({ids[i] for i in ytr.tolist() if not ids[i].startswith("_")})
+        report["train_photos"] = len(ytr)
+        log(f"{len(report['trained_classes'])} dex entries have real training photos")
 
-        # hold out 20% of train for picking the regularisation strength
+        perm = torch.randperm(len(ytr))
+        Xtr, ytr = Xtr[perm], ytr[perm]
         n_val = len(ytr) // 5
         Xv, yv, Xt, yt = Xtr[:n_val], ytr[:n_val], Xtr[n_val:], ytr[n_val:]
 
@@ -271,22 +410,24 @@ def main():
             return 0.8 * r.get("cat_top1", 0) + 0.2 * r.get("dog_rejected", 0)
 
         zs = evaluate(W0, b0, scale, Xv, yv, ids, neg_idx)
-        best = (score(zs), None, W0, b0)
+        best = (score(zs), None)
         log("val zero-shot", zs)
-        for lam in (3.0, 0.3, 0.03):
+        for lam in (3.0, 0.3, 0.1, 0.03):
             Wl, bl = train_head(W0, Xt, yt, lam, scale)
             r = evaluate(Wl, bl, scale, Xv, yv, ids, neg_idx)
             log(f"val lam={lam}", r)
             if score(r) > best[0]:
-                best = (score(r), lam, Wl, bl)
+                best = (score(r), lam)
         lam = best[1]
-        if lam is not None:  # retrain on all train data with chosen lam
+        if lam is not None:
             W, b = train_head(W0, Xtr, ytr, lam, scale)
         report["chosen_lambda"] = lam
-        report["test_zero_shot"] = evaluate(W0, b0, scale, Xte, yte, ids, neg_idx)
-        report["test_finetuned"] = evaluate(W, b, scale, Xte, yte, ids, neg_idx)
-        log("TEST zero-shot", report["test_zero_shot"])
-        log("TEST fine-tuned", report["test_finetuned"])
+        report["test"] = {}
+        for name, (Xte, yte, _) in test_sets.items():
+            zs_r = evaluate(W0, b0, scale, Xte, yte, ids, neg_idx)
+            ft_r = evaluate(W, b, scale, Xte, yte, ids, neg_idx)
+            report["test"][name] = {"zero_shot": zs_r, "fine_tuned": ft_r}
+            log(f"TEST {name}: zero-shot {zs_r} | fine-tuned {ft_r}")
 
     # ---- export
     W = F.normalize(W, dim=-1)
@@ -298,7 +439,7 @@ def main():
         f.write("\n".join(ids) + "\n")
 
     # ---- verify each TFLite variant against PyTorch on real photos (app-style preprocessing)
-    sample = (pets["test"][:80] if pets else [])
+    sample = [it for _, _, items in test_sets.values() for it in items[:30]]
     ref = []
     with torch.no_grad():
         for img, target in sample:
