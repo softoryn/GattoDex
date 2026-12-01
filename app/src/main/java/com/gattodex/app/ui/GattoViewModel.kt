@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gattodex.app.data.Backup
 import com.gattodex.app.data.CatRecord
 import com.gattodex.app.data.CatRepository
 import com.gattodex.app.data.Dex
@@ -29,7 +30,10 @@ sealed interface Screen {
     data object Dex : Screen
     data class Entry(val entryId: String) : Screen
     data object Edit : Screen
+    data object Settings : Screen
 }
+
+enum class HomeTab { DEX, MY_CATS }
 
 sealed interface UpdateState {
     data object None : UpdateState
@@ -54,6 +58,7 @@ data class Draft(
     val style: NameStyle,
     val caughtAt: Long = System.currentTimeMillis(),
     val alternatives: List<Pair<String, Float>> = emptyList(),
+    val favorite: Boolean = false,
 )
 
 class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -69,6 +74,19 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
     var update by mutableStateOf<UpdateState>(UpdateState.None)
         private set
+    var tab by mutableStateOf(HomeTab.DEX)
+    var catQuery by mutableStateOf("")
+
+    private val prefs = app.getSharedPreferences("gattodex", android.content.Context.MODE_PRIVATE)
+    var lastBackupAt by mutableStateOf(prefs.getLong("last_backup", 0L))
+        private set
+    var backupBusy by mutableStateOf(false)
+        private set
+    var checkingUpdates by mutableStateOf(false)
+        private set
+    val versionName: String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName
+    }.getOrNull() ?: "?"
 
     init {
         viewModelScope.launch { repo.load() }
@@ -113,6 +131,70 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     val current: Screen get() = stack.last()
+
+    fun openSettings() {
+        if (current !is Screen.Settings) stack.add(Screen.Settings)
+    }
+
+    // ---------------------------------------------------------------- favorites
+    fun toggleFavorite(cat: CatRecord) {
+        viewModelScope.launch { repo.setFavorite(cat.id, !cat.favorite) }
+    }
+
+    fun toggleDraftFavorite() {
+        val d = draft ?: return
+        draft = d.copy(favorite = !d.favorite)
+        // Existing cats update immediately; new ones are saved with the cat.
+        if (!d.isNew && d.catId != null) viewModelScope.launch { repo.setFavorite(d.catId, !d.favorite) }
+    }
+
+    // ---------------------------------------------------------------- backup
+    fun exportBackup(uri: android.net.Uri) {
+        if (backupBusy) return
+        backupBusy = true
+        viewModelScope.launch {
+            runCatching { Backup.export(app, cats.value, uri) }
+                .onSuccess { n ->
+                    lastBackupAt = System.currentTimeMillis()
+                    prefs.edit().putLong("last_backup", lastBackupAt).apply()
+                    Toast.makeText(app, "Backed up $n cats 🐾", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { Toast.makeText(app, "Backup failed: ${it.message}", Toast.LENGTH_LONG).show() }
+            backupBusy = false
+        }
+    }
+
+    fun importBackup(uri: android.net.Uri) {
+        if (backupBusy) return
+        backupBusy = true
+        viewModelScope.launch {
+            runCatching { repo.merge(Backup.read(app, uri)) }
+                .onSuccess { (added, skipped) ->
+                    val extra = if (skipped > 0) " ($skipped already in your dex)" else ""
+                    Toast.makeText(app, "Restored $added cats$extra", Toast.LENGTH_LONG).show()
+                }
+                .onFailure { Toast.makeText(app, "Restore failed: ${it.message}", Toast.LENGTH_LONG).show() }
+            backupBusy = false
+        }
+    }
+
+    // ---------------------------------------------------------------- manual update check
+    fun checkForUpdates() {
+        if (checkingUpdates) return
+        checkingUpdates = true
+        viewModelScope.launch {
+            val info = runCatching { Updater.check(app) }
+            info.onSuccess {
+                if (it != null) {
+                    update = UpdateState.Available(it)
+                    Toast.makeText(app, "Version ${it.versionName} is available — see the banner on the Dex", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(app, "You're up to date (v$versionName)", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure { Toast.makeText(app, "Couldn't reach GitHub", Toast.LENGTH_SHORT).show() }
+            checkingUpdates = false
+        }
+    }
 
     fun openEntry(entryId: String) {
         stack.add(Screen.Entry(entryId))
@@ -174,7 +256,7 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
         draft = Draft(
             catId = cat.id, photo = cat.photo, name = cat.name, entryId = cat.entryId,
             autoEntryId = cat.autoEntryId, confidence = cat.confidence, analyzing = false,
-            isNew = false, style = NameStyle.FUNNY, caughtAt = cat.caughtAt,
+            isNew = false, style = NameStyle.FUNNY, caughtAt = cat.caughtAt, favorite = cat.favorite,
         )
         stack.add(Screen.Edit)
     }
@@ -203,6 +285,7 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
             caughtAt = d.caughtAt,
             autoEntryId = d.autoEntryId,
             confidence = d.confidence,
+            favorite = d.favorite,
         )
         viewModelScope.launch { repo.upsert(cat) }
         draft = null

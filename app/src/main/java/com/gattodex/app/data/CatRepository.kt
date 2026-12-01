@@ -23,6 +23,7 @@ data class CatRecord(
     val caughtAt: Long,
     val autoEntryId: String? = null,
     val confidence: Float = 0f,
+    val favorite: Boolean = false,
 )
 
 /** Tiny JSON-file store. Fast to load, zero schema overhead, writes are atomic. */
@@ -45,6 +46,19 @@ class CatRepository(context: Context) {
     suspend fun upsert(cat: CatRecord) = mutate { list ->
         val i = list.indexOfFirst { it.id == cat.id }
         if (i >= 0) list.toMutableList().also { it[i] = cat } else listOf(cat) + list
+    }
+
+    suspend fun setFavorite(id: String, favorite: Boolean) = mutate { list ->
+        list.map { if (it.id == id) it.copy(favorite = favorite) else it }
+    }
+
+    /** Merges restored cats; skips ones already present. Returns (added, skipped). */
+    suspend fun merge(restored: List<CatRecord>): Pair<Int, Int> {
+        val existing = _cats.value.map { it.id }.toSet()
+        val (dupes, fresh) = restored.partition { it.id in existing }
+        withContext(Dispatchers.IO) { dupes.forEach { File(it.photo).delete() } }
+        if (fresh.isNotEmpty()) mutate { list -> fresh + list }
+        return fresh.size to dupes.size
     }
 
     suspend fun delete(cat: CatRecord) {

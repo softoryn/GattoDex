@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,7 @@ fun EditorScreen(
     onReroll: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     var showPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -95,6 +98,13 @@ fun EditorScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            if (draft.favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            if (draft.favorite) "Remove from favorites" else "Add to favorites",
+                            tint = if (draft.favorite) G.Gold else G.Muted,
+                        )
+                    }
                     if (!draft.isNew) {
                         IconButton(onClick = { confirmDelete = true }) {
                             Icon(Icons.Filled.Delete, "Release cat", tint = G.Muted)

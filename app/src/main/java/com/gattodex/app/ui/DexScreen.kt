@@ -18,26 +18,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.FabPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -60,31 +66,32 @@ import com.gattodex.app.data.Habitat
 import com.gattodex.app.ui.theme.G
 import java.io.File
 
+/** Sort order used everywhere cats are listed: dex number, then newest first. */
+fun List<CatRecord>.byDexNumber(): List<CatRecord> =
+    sortedWith(compareBy<CatRecord> { Dex.get(it.entryId).number }.thenByDescending { it.caughtAt })
+
 @Composable
 fun DexScreen(
     cats: List<CatRecord>,
+    tab: HomeTab,
+    onTab: (HomeTab) -> Unit,
     filter: DexFilter,
     onFilter: (DexFilter) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    catQuery: String,
+    onCatQuery: (String) -> Unit,
     onOpenEntry: (String) -> Unit,
+    onCatClick: (CatRecord) -> Unit,
+    onToggleFavorite: (CatRecord) -> Unit,
+    onSettings: () -> Unit,
     update: UpdateState,
     onUpdate: () -> Unit,
     onCamera: () -> Unit,
     onGallery: () -> Unit,
 ) {
     val byEntry = remember(cats) { cats.groupBy { it.entryId } }
-    val visible = remember(filter, byEntry, query) {
-        val q = query.trim().lowercase()
-        Dex.entries.filter {
-            (q.isEmpty() || it.name.lowercase().contains(q) || dexNumber(it.number).contains(q)) && when (filter) {
-                DexFilter.ALL -> it.habitat != Habitat.MYSTERY || byEntry.containsKey(it.id)
-                DexFilter.CAUGHT -> byEntry.containsKey(it.id)
-                DexFilter.DOMESTIC -> it.habitat == Habitat.DOMESTIC
-                DexFilter.WILD -> it.habitat == Habitat.WILD
-            }
-        }
-    }
+    val favorites = remember(cats) { cats.filter { it.favorite }.byDexNumber() }
     val totalSpecies = Dex.entries.count { it.habitat != Habitat.MYSTERY }
     val caughtSpecies = byEntry.keys.count { Dex.contains(it) && it != Dex.MYSTERY_ID }
 
@@ -94,7 +101,7 @@ fun DexScreen(
         floatingActionButtonPosition = FabPosition.Center,
     ) { pad ->
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(104.dp),
+            columns = GridCells.Adaptive(if (tab == HomeTab.DEX) 104.dp else 150.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
@@ -109,27 +116,24 @@ fun DexScreen(
                     UpdateBanner(update, onUpdate)
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                DexHeader(caughtSpecies, totalSpecies, cats.size, filter, onFilter, query, onQuery)
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "top") {
+                TopHeader(tab, onTab, cats.size, onSettings)
             }
-            items(visible, key = { it.id }, contentType = { "card" }) { entry ->
-                DexCard(entry, byEntry[entry.id], onClick = { onOpenEntry(entry.id) })
-            }
-            if (visible.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        if (query.isNotBlank()) "No cats match \"$query\"" else "Nothing caught yet. Point your camera at a cat!",
-                        color = G.Muted,
-                        modifier = Modifier.padding(vertical = 40.dp),
-                    )
-                }
+            when (tab) {
+                HomeTab.DEX -> dexTab(
+                    byEntry, favorites, caughtSpecies, totalSpecies, cats.size,
+                    filter, onFilter, query, onQuery, onOpenEntry, onCatClick,
+                )
+                HomeTab.MY_CATS -> myCatsTab(cats, favorites, catQuery, onCatQuery, onCatClick, onToggleFavorite, onCamera)
             }
         }
     }
 }
 
-@Composable
-private fun DexHeader(
+// ------------------------------------------------------------------------------------------ Dex tab
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.dexTab(
+    byEntry: Map<String, List<CatRecord>>,
+    favorites: List<CatRecord>,
     caught: Int,
     total: Int,
     catCount: Int,
@@ -137,89 +141,297 @@ private fun DexHeader(
     onFilter: (DexFilter) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
+    onOpenEntry: (String) -> Unit,
+    onCatClick: (CatRecord) -> Unit,
 ) {
+    val q = query.trim().lowercase()
+    val visible = Dex.entries.filter {
+        (q.isEmpty() || it.name.lowercase().contains(q) || dexNumber(it.number).contains(q)) && when (filter) {
+            DexFilter.ALL -> it.habitat != Habitat.MYSTERY || byEntry.containsKey(it.id)
+            DexFilter.CAUGHT -> byEntry.containsKey(it.id)
+            DexFilter.DOMESTIC -> it.habitat == Habitat.DOMESTIC
+            DexFilter.WILD -> it.habitat == Habitat.WILD
+        }
+    }
+    item(span = { GridItemSpan(maxLineSpan) }, contentType = "progress") {
+        ProgressCard(caught, total, catCount)
+    }
+    if (favorites.isNotEmpty() && q.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "favs") {
+            Column {
+                SectionTitle("★  Favorites", "${favorites.size}")
+                VSpace(8)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(favorites, key = { it.id }) { cat -> FavoriteChipCard(cat, onClick = { onCatClick(cat) }) }
+                }
+            }
+        }
+    }
+    item(span = { GridItemSpan(maxLineSpan) }, contentType = "search") {
+        Column {
+            SearchField(query, onQuery, "Search $total cats")
+            VSpace(10)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DexFilter.entries.forEach { f ->
+                    FilterChip(
+                        selected = f == filter,
+                        onClick = { onFilter(f) },
+                        label = { Text(f.label) },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = G.Card, labelColor = G.Muted,
+                            selectedContainerColor = G.Accent, selectedLabelColor = Color.White,
+                        ),
+                        border = null,
+                    )
+                }
+            }
+        }
+    }
+    items(visible, key = { "entry-" + it.id }, contentType = { "card" }) { entry ->
+        DexCard(entry, byEntry[entry.id], onClick = { onOpenEntry(entry.id) })
+    }
+    if (visible.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                if (query.isNotBlank()) "No cats match \"$query\"" else "Nothing caught yet. Point your camera at a cat!",
+                color = G.Muted,
+                modifier = Modifier.padding(vertical = 40.dp),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ My Cats tab
+private fun androidx.compose.foundation.lazy.grid.LazyGridScope.myCatsTab(
+    cats: List<CatRecord>,
+    favorites: List<CatRecord>,
+    query: String,
+    onQuery: (String) -> Unit,
+    onCatClick: (CatRecord) -> Unit,
+    onToggleFavorite: (CatRecord) -> Unit,
+    onCamera: () -> Unit,
+) {
+    if (cats.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(vertical = 32.dp)) {
+                Text("No cats yet", style = MaterialTheme.typography.titleLarge, color = G.Text)
+                VSpace(6)
+                Text("Every cat you catch shows up here. Tap Catch! to snap your first one.", color = G.Muted)
+            }
+        }
+        return
+    }
+    val q = query.trim().lowercase()
+    val all = cats.byDexNumber().filter {
+        q.isEmpty() || it.name.lowercase().contains(q) || Dex.get(it.entryId).name.lowercase().contains(q) ||
+            dexNumber(Dex.get(it.entryId).number).contains(q)
+    }
+    val favs = favorites.filter { f -> all.any { it.id == f.id } }
+
+    item(span = { GridItemSpan(maxLineSpan) }, contentType = "search") {
+        SearchField(query, onQuery, "Search your ${cats.size} cats by name or type")
+    }
+    if (favs.isNotEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }, contentType = "title") { SectionTitle("★  Favorites", "${favs.size}") }
+        items(favs, key = { "fav-" + it.id }, contentType = { "cat" }) { cat ->
+            CatCard(cat, onClick = { onCatClick(cat) }, onToggleFavorite = { onToggleFavorite(cat) })
+        }
+    }
+    item(span = { GridItemSpan(maxLineSpan) }, contentType = "title") {
+        SectionTitle("All cats · by dex number", "${all.size}")
+    }
+    items(all, key = { "all-" + it.id }, contentType = { "cat" }) { cat ->
+        CatCard(cat, onClick = { onCatClick(cat) }, onToggleFavorite = { onToggleFavorite(cat) })
+    }
+    if (all.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("No cats match \"$query\"", color = G.Muted, modifier = Modifier.padding(vertical = 24.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------ pieces
+@Composable
+private fun TopHeader(tab: HomeTab, onTab: (HomeTab) -> Unit, catCount: Int, onSettings: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.ic_logo), contentDescription = null, modifier = Modifier.size(52.dp))
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("GattoDex", style = MaterialTheme.typography.headlineMedium, color = G.Text)
                 Text("Gotta pet 'em all", style = MaterialTheme.typography.bodyMedium, color = G.Muted)
             }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = G.Muted)
+            }
         }
-        VSpace(18)
-        Column(
+        VSpace(16)
+        Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF2A1420), G.Card)))
-                .border(1.dp, G.Accent.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
-                .padding(18.dp)
+                .clip(RoundedCornerShape(50))
+                .background(G.Card)
+                .padding(4.dp)
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("$caught", style = MaterialTheme.typography.headlineLarge, color = G.Text)
-                Text(" / $total species", style = MaterialTheme.typography.titleMedium, color = G.Muted,
-                    modifier = Modifier.padding(bottom = 4.dp))
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("$catCount", style = MaterialTheme.typography.titleLarge, color = G.Gold)
-                    Text("cats caught", style = MaterialTheme.typography.labelSmall, color = G.Muted)
-                }
-            }
-            VSpace(12)
-            LinearProgressIndicator(
-                progress = { if (total == 0) 0f else caught / total.toFloat() },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                color = G.Accent,
-                trackColor = G.Bg,
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
+            TabPill("Dex", tab == HomeTab.DEX, Modifier.weight(1f)) { onTab(HomeTab.DEX) }
+            TabPill("My Cats · $catCount", tab == HomeTab.MY_CATS, Modifier.weight(1f)) { onTab(HomeTab.MY_CATS) }
         }
-        VSpace(14)
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQuery,
-            singleLine = true,
-            placeholder = { Text("Search ${total} cats") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, "Clear") }
-            },
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = G.Card, unfocusedContainerColor = G.Card,
-                focusedBorderColor = G.Accent, unfocusedBorderColor = G.Outline,
-            ),
+    }
+}
+
+@Composable
+private fun TabPill(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) G.Accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) Color.White else G.Muted)
+    }
+}
+
+@Composable
+private fun ProgressCard(caught: Int, total: Int, catCount: Int) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF2A1420), G.Card)))
+            .border(1.dp, G.Accent.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("$caught", style = MaterialTheme.typography.headlineLarge, color = G.Text)
+            Text(" / $total species", style = MaterialTheme.typography.titleMedium, color = G.Muted,
+                modifier = Modifier.padding(bottom = 4.dp))
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
+                Text("$catCount", style = MaterialTheme.typography.titleLarge, color = G.Gold)
+                Text("cats caught", style = MaterialTheme.typography.labelSmall, color = G.Muted)
+            }
+        }
+        VSpace(12)
+        LinearProgressIndicator(
+            progress = { if (total == 0) 0f else caught / total.toFloat() },
+            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+            color = G.Accent,
+            trackColor = G.Bg,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
-        VSpace(10)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DexFilter.entries.forEach { f ->
-                FilterChip(
-                    selected = f == filter,
-                    onClick = { onFilter(f) },
-                    label = { Text(f.label) },
-                    shape = RoundedCornerShape(50),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = G.Card,
-                        labelColor = G.Muted,
-                        selectedContainerColor = G.Accent,
-                        selectedLabelColor = Color.White,
-                    ),
-                    border = null,
-                )
-            }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, count: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = G.Text)
+        Spacer(Modifier.width(8.dp))
+        Text(count, style = MaterialTheme.typography.labelSmall, color = G.Muted)
+    }
+}
+
+@Composable
+private fun SearchField(value: String, onValue: (String) -> Unit, placeholder: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValue,
+        singleLine = true,
+        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) IconButton(onClick = { onValue("") }) { Icon(Icons.Filled.Close, "Clear") }
+        },
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = G.Card, unfocusedContainerColor = G.Card,
+            focusedBorderColor = G.Accent, unfocusedBorderColor = G.Outline,
+        ),
+    )
+}
+
+@Composable
+private fun FavoriteChipCard(cat: CatRecord, onClick: () -> Unit) {
+    val e = Dex.get(cat.entryId)
+    Column(
+        Modifier
+            .width(112.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(G.Card)
+            .border(1.dp, G.Gold.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(6.dp)
+    ) {
+        AsyncImage(
+            model = File(cat.photo), contentDescription = cat.name, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(13.dp)),
+        )
+        VSpace(6)
+        Text(cat.name, style = MaterialTheme.typography.labelLarge, color = G.Text, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+        Text(dexNumber(e.number), style = MaterialTheme.typography.labelSmall, color = Color(e.color),
+            modifier = Modifier.padding(horizontal = 2.dp))
+    }
+}
+
+/** A single caught cat: photo, favorite star, name and its dex number/type. */
+@Composable
+fun CatCard(cat: CatRecord, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
+    val e = Dex.get(cat.entryId)
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(G.Card)
+            .border(1.dp, if (cat.favorite) G.Gold.copy(alpha = 0.4f) else Color.Transparent, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box {
+            AsyncImage(
+                model = File(cat.photo), contentDescription = cat.name, contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
+            )
+            FavoriteButton(cat.favorite, onToggleFavorite, Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
-        VSpace(2)
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(cat.name, style = MaterialTheme.typography.titleSmall, color = G.Text, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            Text("${dexNumber(e.number)} · ${e.name}", style = MaterialTheme.typography.bodySmall,
+                color = Color(e.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+            contentDescription = if (favorite) "Remove from favorites" else "Add to favorites",
+            tint = if (favorite) G.Gold else Color.White,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
 @Composable
 private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit) {
     val caught = !cats.isNullOrEmpty()
-    val latest = cats?.maxByOrNull { it.caughtAt }
+    // Show a favorite cat's photo if there is one, otherwise the newest catch.
+    val cover = cats?.filter { it.favorite }?.maxByOrNull { it.caughtAt } ?: cats?.maxByOrNull { it.caughtAt }
+    val hasFavorite = cats?.any { it.favorite } == true
     val tint = Color(entry.color)
     val shape = RoundedCornerShape(20.dp)
     Column(
@@ -238,10 +450,10 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
                 .background(G.Bg.copy(alpha = 0.55f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (latest != null) {
+            if (cover != null) {
                 AsyncImage(
-                    model = File(latest.photo),
-                    contentDescription = latest.name,
+                    model = File(cover.photo),
+                    contentDescription = cover.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -251,6 +463,19 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(tint.copy(alpha = 0.18f)),
                     modifier = Modifier.fillMaxSize(0.55f),
+                )
+            }
+            if (hasFavorite) {
+                Icon(
+                    Icons.Filled.Star, contentDescription = "Has a favorite",
+                    tint = G.Gold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(3.dp)
+                        .size(14.dp),
                 )
             }
             val count = cats?.size ?: 0

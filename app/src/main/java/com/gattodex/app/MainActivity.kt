@@ -28,11 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gattodex.app.data.Backup
+import com.gattodex.app.data.CatRecord
 import com.gattodex.app.data.Dex
 import com.gattodex.app.ui.DexScreen
 import com.gattodex.app.ui.EditorScreen
 import com.gattodex.app.ui.EntryScreen
 import com.gattodex.app.ui.GattoViewModel
+import com.gattodex.app.ui.HomeTab
+import com.gattodex.app.ui.SettingsScreen
 import com.gattodex.app.ui.Screen
 import com.gattodex.app.ui.theme.GattoTheme
 import com.gattodex.app.util.ImageUtils
@@ -76,7 +80,15 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
         { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
 
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportBackup(uri)
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importBackup(uri)
+    }
+
     BackHandler(enabled = vm.stack.size > 1) { vm.back() }
+    BackHandler(enabled = vm.stack.size == 1 && vm.tab == HomeTab.MY_CATS) { vm.tab = HomeTab.DEX }
 
     AnimatedContent(
         targetState = vm.current,
@@ -88,11 +100,18 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
         when (screen) {
             Screen.Dex -> DexScreen(
                 cats = cats,
+                tab = vm.tab,
+                onTab = { vm.tab = it },
                 filter = vm.filter,
                 onFilter = { vm.filter = it },
                 query = vm.query,
                 onQuery = { vm.query = it },
+                catQuery = vm.catQuery,
+                onCatQuery = { vm.catQuery = it },
                 onOpenEntry = vm::openEntry,
+                onCatClick = vm::editCat,
+                onToggleFavorite = vm::toggleFavorite,
+                onSettings = vm::openSettings,
                 update = vm.update,
                 onUpdate = vm::onUpdateClick,
                 onCamera = onCamera,
@@ -100,9 +119,11 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
             )
             is Screen.Entry -> EntryScreen(
                 entry = Dex.get(screen.entryId),
-                cats = cats.filter { it.entryId == screen.entryId },
+                cats = cats.filter { it.entryId == screen.entryId }
+                    .sortedWith(compareByDescending<CatRecord> { it.favorite }.thenByDescending { it.caughtAt }),
                 onBack = vm::back,
                 onCatClick = vm::editCat,
+                onToggleFavorite = vm::toggleFavorite,
                 onCamera = onCamera,
                 onGallery = onGallery,
             )
@@ -116,8 +137,21 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
                     onReroll = vm::rerollName,
                     onSave = vm::save,
                     onDelete = vm::deleteCurrent,
+                    onToggleFavorite = vm::toggleDraftFavorite,
                 )
             }
+            Screen.Settings -> SettingsScreen(
+                catCount = cats.size,
+                favoriteCount = cats.count { it.favorite },
+                lastBackupAt = vm.lastBackupAt,
+                busy = vm.backupBusy,
+                versionName = vm.versionName,
+                checkingUpdates = vm.checkingUpdates,
+                onBack = vm::back,
+                onExport = { exportBackup.launch(Backup.suggestedFileName()) },
+                onImport = { importBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
+                onCheckUpdates = vm::checkForUpdates,
+            )
         }
     }
 }

@@ -8,6 +8,9 @@ A Pokédex for cats. Native Android (Kotlin + Jetpack Compose), dark UI, fully o
 - 🚫 Knows when it's *not* a cat (dogs, people, other animals, objects → Mystery Cat)
 - ✏️ **Fix the type** if the AI gets it wrong — top-3 suggestions are one tap away, plus searchable list
 - 🎲 **Name generator**: Medieval ⚔️, Meme 🐸, Funny 🤪, Evil 😈, Holy 😇
+- ⭐ **Favorites**: star any cat — favorites are pinned at the top and still appear at their dex number
+- 🗂️ **My Cats** tab with every cat you've caught, sorted by dex number
+- 💾 **Backup & restore** (Settings): one .zip with all cats + photos; restoring merges and never deletes
 - 📖 Sorted like a Pokédex with numbered entries, silhouettes for uncaught cats, and completion progress
 
 ## Download

@@ -60,6 +60,7 @@ fun EntryScreen(
     cats: List<CatRecord>,
     onBack: () -> Unit,
     onCatClick: (CatRecord) -> Unit,
+    onToggleFavorite: (CatRecord) -> Unit,
     onCamera: () -> Unit,
     onGallery: () -> Unit,
 ) {
@@ -140,12 +141,15 @@ fun EntryScreen(
                         .background(G.Card)
                         .clickable { onCatClick(cat) }
                 ) {
-                    AsyncImage(
-                        model = File(cat.photo),
-                        contentDescription = cat.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
-                    )
+                    Box {
+                        AsyncImage(
+                            model = File(cat.photo),
+                            contentDescription = cat.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
+                        )
+                        FavoriteButton(cat.favorite, { onToggleFavorite(cat) }, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text(
                             cat.name,
