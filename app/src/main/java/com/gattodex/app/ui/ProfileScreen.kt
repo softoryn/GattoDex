@@ -156,6 +156,7 @@ fun ProfileScreen(
             Stage(shown >= 1) {
                 Column {
                     Text(cat.name, style = MaterialTheme.typography.headlineMedium, color = G.Text)
+                    a.title?.let { Text("“$it”", color = G.Text.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge) }
                     Text("${dexNumber(entry.number)} · ${entry.name}", color = Color(entry.color), style = MaterialTheme.typography.titleSmall)
                     VSpace(10)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,6 +175,12 @@ fun ProfileScreen(
             // ---- personality
             Stage(shown >= 2) {
                 InfoCard {
+                    if (a.element != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+                            Text("${a.elementEmoji} ${a.element.uppercase()} TYPE", style = MaterialTheme.typography.labelSmall, color = G.Text,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(G.CardHi).padding(horizontal = 12.dp, vertical = 6.dp))
+                        }
+                    }
                     Label("PERSONALITY")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(a.personality, style = MaterialTheme.typography.titleLarge, color = G.Text, modifier = Modifier.weight(1f))
@@ -239,7 +246,13 @@ fun ProfileScreen(
             // ---- flavour
             Stage(shown >= 6) {
                 InfoCard {
+                    a.catchphrase?.let {
+                        Text("“$it”", style = MaterialTheme.typography.titleMedium, color = G.Gold,
+                            modifier = Modifier.padding(bottom = 10.dp))
+                    }
                     Fact("Special move", a.move)
+                    a.talent?.let { Fact("Hidden talent", it) }
+                    a.voice?.let { Fact("Voice", it) }
                     Fact("Arch-nemesis", a.nemesis)
                     Fact("Favorite thing", a.favorite)
                     Fact("Caught", DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(cat.caughtAt)))

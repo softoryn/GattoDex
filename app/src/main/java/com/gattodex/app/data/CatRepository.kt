@@ -41,7 +41,7 @@ class CatRepository(context: Context) {
             runCatching { json.decodeFromString<List<CatRecord>>(file.readText()) }
                 .onSuccess { list ->
                     // Cats caught before attributes existed get their (permanent) roll now.
-                    val needsRoll = list.any { it.attrs == null }
+                    val needsRoll = list.any { it.attrs == null || it.attrs.element == null }
                     val filled = list.map { it.withAttrs() }.sortedByDescending { it.caughtAt }
                     _cats.value = filled
                     if (needsRoll) writeLocked(filled)
@@ -93,4 +93,8 @@ class CatRepository(context: Context) {
 
 /** Ensures a cat has its attribute roll (deterministic from its id + catch time). */
 fun CatRecord.withAttrs(): CatRecord =
-    if (attrs != null) this else copy(attrs = AttributeRoller.roll(AttributeRoller.seedFor(id, caughtAt)))
+    when {
+        attrs == null -> copy(attrs = AttributeRoller.roll(AttributeRoller.seedFor(id, caughtAt)))
+        attrs.element == null -> copy(attrs = AttributeRoller.withExtras(attrs, AttributeRoller.seedFor(id, caughtAt)))
+        else -> this
+    }

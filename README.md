@@ -8,7 +8,7 @@ A Pokédex for cats. Native Android (Kotlin + Jetpack Compose), dark UI, fully o
 - 🚫 Knows when it's *not* a cat (dogs, people, other animals, objects → Mystery Cat)
 - ✏️ **Fix the type** if the AI gets it wrong — top-3 suggestions are one tap away, plus searchable list
 - 🎲 **Name generator**: Medieval ⚔️, Meme 🐸, Funny 🤪, Evil 😈, Holy 😇
-- 🎲 **Every catch rolls unique attributes**: rarity tier (Common → Mythic, plus 1-in-256 ✨Cosmic), 6 stats + Power Level, personality, 2–4 quirks from 96, a rare weapon/power (45 of them, ~1 in 5 cats), arch-nemesis, favorite thing and special move
+- 🎲 **Every catch rolls unique attributes**: rarity tier (Common → Mythic, plus 1-in-256 ✨Cosmic), 6 stats + Power Level, personality (91), 2–4 quirks (187), a rare weapon/power (85, ~1 in 5 cats), element type, title, hidden talent, catchphrase, voice, arch-nemesis, favorite thing and special move
 - ⭐ **Favorites**: star any cat — favorites are pinned at the top and still appear at their dex number
 - 🗂️ **My Cats** tab with every cat you've caught, sorted by dex number
 - 💾 **Backup & restore** (Settings): one .zip with all cats + photos; restoring merges and never deletes
