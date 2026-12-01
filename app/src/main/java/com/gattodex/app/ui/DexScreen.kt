@@ -446,7 +446,7 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(G.Bg.copy(alpha = 0.55f)),
+                .background(if (cover != null) G.Bg else tint.copy(alpha = 0.10f)),
             contentAlignment = Alignment.Center,
         ) {
             if (cover != null) {
@@ -457,12 +457,7 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Image(
-                    painterResource(R.drawable.ic_cat_silhouette),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(tint.copy(alpha = 0.18f)),
-                    modifier = Modifier.fillMaxSize(0.55f),
-                )
+                CatSilhouette(entry, tint, Modifier.fillMaxSize().padding(5.dp))
             }
             if (hasFavorite) {
                 Icon(

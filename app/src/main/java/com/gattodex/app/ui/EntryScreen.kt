@@ -108,18 +108,28 @@ fun EntryScreen(
                             VSpace(8)
                             HabitatTag(entry.habitat)
                         }
-                        Image(
-                            painterResource(R.drawable.ic_cat_silhouette),
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(tint.copy(alpha = 0.35f)),
-                            modifier = Modifier.size(64.dp),
-                        )
+                        val cover = cats.firstOrNull { it.favorite } ?: cats.maxByOrNull { it.caughtAt }
+                        if (cover == null) {
+                            CatSilhouette(
+                                entry, tint,
+                                Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(tint.copy(alpha = 0.10f))
+                                    .padding(6.dp),
+                            )
+                        } else {
+                            AsyncImage(
+                                model = File(cover.photo), contentDescription = cover.name, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(20.dp)),
+                            )
+                        }
                     }
                     VSpace(14)
                     Text(entry.blurb, style = MaterialTheme.typography.bodyMedium, color = G.Text.copy(alpha = 0.85f))
                     VSpace(14)
                     Text(
-                        if (cats.isEmpty()) "NOT CAUGHT YET" else "CAUGHT: ${cats.size}",
+                        if (cats.isEmpty()) "NOT CAUGHT YET · LAST SEEN: ${poseName(entry).uppercase()}" else "CAUGHT: ${cats.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (cats.isEmpty()) G.Muted else tint,
                     )
