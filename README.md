@@ -31,6 +31,7 @@ The model is only retrained when the ML files change. `python3 ml/gen_dex.py` re
 
 ## Build locally
 ```bash
+curl -fsSL -o app/src/main/res/font/outfit.ttf "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf"
 gh release download <model-tag> -p gattodex_model.tflite -p labels.txt -D app/src/main/assets
 ./gradlew assembleRelease
 ```
@@ -39,3 +40,6 @@ gh release download <model-tag> -p gattodex_model.tflite -p labels.txt -D app/sr
 Your cats (names, types, photos) are stored privately on the phone and are kept across updates.
 Every release is signed with the same key, so the in-app **Update** button installs over the
 existing app without losing anything. Uninstalling the app deletes its data.
+
+## Credits
+Font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) by Rodrigo Fuenzalida, SIL Open Font License 1.1.

@@ -10,3 +10,4 @@ captures/
 app/src/main/assets/*.tflite
 app/src/main/assets/labels.txt
 .signing/
+app/src/main/res/font/*.ttf

@@ -180,7 +180,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.dexTab(
                         shape = RoundedCornerShape(50),
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = G.Card, labelColor = G.Muted,
-                            selectedContainerColor = G.Accent, selectedLabelColor = Color.White,
+                            selectedContainerColor = G.Accent, selectedLabelColor = G.OnAccent,
                         ),
                         border = null,
                     )
@@ -214,7 +214,12 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.myCatsTab(
 ) {
     if (cats.isEmpty()) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(vertical = 32.dp)) {
+            Column(Modifier.padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(
+                    painterResource(R.drawable.ic_cat_silhouette), contentDescription = null,
+                    colorFilter = ColorFilter.tint(G.Accent.copy(alpha = 0.25f)), modifier = Modifier.size(96.dp),
+                )
+                VSpace(12)
                 Text("No cats yet", style = MaterialTheme.typography.titleLarge, color = G.Text)
                 VSpace(6)
                 Text("Every cat you catch shows up here. Tap Catch! to snap your first one.", color = G.Muted)
@@ -290,7 +295,7 @@ private fun TabPill(label: String, selected: Boolean, modifier: Modifier, onClic
             .padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) Color.White else G.Muted)
+        Text(label, style = MaterialTheme.typography.titleSmall, color = if (selected) G.OnAccent else G.Muted)
     }
 }
 
@@ -300,7 +305,7 @@ private fun ProgressCard(caught: Int, total: Int, catCount: Int) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF2A1420), G.Card)))
+            .background(Brush.linearGradient(listOf(G.AccentDeep, G.Card)))
             .border(1.dp, G.Accent.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
             .padding(18.dp)
     ) {
@@ -314,16 +319,8 @@ private fun ProgressCard(caught: Int, total: Int, catCount: Int) {
                 Text("cats caught", style = MaterialTheme.typography.labelSmall, color = G.Muted)
             }
         }
-        VSpace(12)
-        LinearProgressIndicator(
-            progress = { if (total == 0) 0f else caught / total.toFloat() },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-            color = G.Accent,
-            trackColor = G.Bg,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
+        VSpace(14)
+        PawTrail(if (total == 0) 0f else caught / total.toFloat(), Modifier.fillMaxWidth())
     }
 }
 
@@ -384,21 +381,23 @@ private fun FavoriteChipCard(cat: CatRecord, onClick: () -> Unit) {
 @Composable
 fun CatCard(cat: CatRecord, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
     val e = Dex.get(cat.entryId)
+    val shape = remember { CatEarShape(corner = 20.dp, ear = 10.dp) }
     Column(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(G.Card)
-            .border(1.dp, if (cat.favorite) G.Gold.copy(alpha = 0.4f) else Color.Transparent, RoundedCornerShape(20.dp))
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(e.color).copy(alpha = 0.18f), G.Card)))
+            .border(1.dp, if (cat.favorite) G.Gold.copy(alpha = 0.55f) else G.Outline, shape)
             .clickable(onClick = onClick)
+            .padding(top = 16.dp, start = 6.dp, end = 6.dp)
     ) {
         Box {
             AsyncImage(
                 model = File(cat.photo), contentDescription = cat.name, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)),
             )
             FavoriteButton(cat.favorite, onToggleFavorite, Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
             Text(cat.name, style = MaterialTheme.typography.titleSmall, color = G.Text, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             Text("${dexNumber(e.number)} · ${e.name}", style = MaterialTheme.typography.bodySmall,
@@ -433,14 +432,14 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
     val cover = cats?.filter { it.favorite }?.maxByOrNull { it.caughtAt } ?: cats?.maxByOrNull { it.caughtAt }
     val hasFavorite = cats?.any { it.favorite } == true
     val tint = Color(entry.color)
-    val shape = RoundedCornerShape(20.dp)
+    val shape = remember { CatEarShape(corner = 18.dp, ear = 9.dp) }
     Column(
         Modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(tint.copy(alpha = if (caught) 0.30f else 0.07f), G.Card)))
-            .border(1.dp, if (caught) tint.copy(alpha = 0.45f) else G.Outline, shape)
+            .background(Brush.verticalGradient(listOf(tint.copy(alpha = if (caught) 0.26f else 0.05f), G.Card)))
+            .border(1.dp, if (caught) tint.copy(alpha = 0.5f) else G.Outline, shape)
             .clickable(onClick = onClick)
-            .padding(8.dp)
+            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 17.dp)
     ) {
         Box(
             Modifier

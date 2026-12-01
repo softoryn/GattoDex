@@ -69,6 +69,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Download Outfit font (SIL Open Font License)
+        run: |
+          mkdir -p app/src/main/res/font
+          curl -fsSL --retry 3 -o app/src/main/res/font/outfit.ttf \
+            "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf"
+          ls -la app/src/main/res/font
+
       - name: Download cat recognition model
         env:
           GH_TOKEN: ${{ github.token }}
