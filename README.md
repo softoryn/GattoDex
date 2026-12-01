@@ -11,7 +11,7 @@ A Pokédex for cats. Native Android (Kotlin + Jetpack Compose), dark UI, fully o
 - ⭐ **Favorites**: star any cat — favorites are pinned at the top and still appear at their dex number
 - 🗂️ **My Cats** tab with every cat you've caught, sorted by dex number
 - 💾 **Backup & restore** (Settings): one .zip with all cats + photos; restoring merges and never deletes
-- 🐈‍⬛ Locked slots show a black silhouette in one of 24 funny poses (with hats!) — unique for every dex number; catch it to reveal your own photo
+- 🐈‍⬛ Locked slots show a realistic black silhouette — 18 real cat poses with breed-shaped ears, tails, build and fur, unique for every dex number; catch it to reveal your own photo (generator: `tools/cats.py`)
 - 📖 Sorted like a Pokédex with numbered entries, silhouettes for uncaught cats, and completion progress
 
 ## Download
