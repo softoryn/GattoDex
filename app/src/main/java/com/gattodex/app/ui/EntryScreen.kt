@@ -168,11 +168,18 @@ fun EntryScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            dateFmt.format(Date(cat.caughtAt)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = G.Muted,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                dateFmt.format(Date(cat.caughtAt)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = G.Muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            cat.attrs?.let { a ->
+                                a.weapon?.let { Text(it.emoji + " ", style = MaterialTheme.typography.bodySmall) }
+                                Box(Modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(a.tier.c()))
+                            }
+                        }
                     }
                 }
             }

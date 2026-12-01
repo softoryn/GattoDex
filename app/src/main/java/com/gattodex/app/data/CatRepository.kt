@@ -24,6 +24,7 @@ data class CatRecord(
     val autoEntryId: String? = null,
     val confidence: Float = 0f,
     val favorite: Boolean = false,
+    val attrs: Attributes? = null,
 )
 
 /** Tiny JSON-file store. Fast to load, zero schema overhead, writes are atomic. */
@@ -38,7 +39,13 @@ class CatRepository(context: Context) {
         mutex.withLock {
             if (!file.exists()) return@withLock
             runCatching { json.decodeFromString<List<CatRecord>>(file.readText()) }
-                .onSuccess { list -> _cats.value = list.sortedByDescending { it.caughtAt } }
+                .onSuccess { list ->
+                    // Cats caught before attributes existed get their (permanent) roll now.
+                    val needsRoll = list.any { it.attrs == null }
+                    val filled = list.map { it.withAttrs() }.sortedByDescending { it.caughtAt }
+                    _cats.value = filled
+                    if (needsRoll) writeLocked(filled)
+                }
                 .onFailure { Log.e("GattoDex", "Failed to read cats", it) }
         }
     }
@@ -69,13 +76,21 @@ class CatRepository(context: Context) {
     private suspend fun mutate(block: (List<CatRecord>) -> List<CatRecord>) =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val next = block(_cats.value).sortedByDescending { it.caughtAt }
+                val next = block(_cats.value).map { it.withAttrs() }.sortedByDescending { it.caughtAt }
                 _cats.value = next
-                val tmp = File(file.parentFile, "cats.json.tmp")
-                tmp.writeText(json.encodeToString(next))
-                if (!tmp.renameTo(file)) {
-                    file.delete(); tmp.renameTo(file)
-                }
+                writeLocked(next)
             }
         }
+
+    private fun writeLocked(list: List<CatRecord>) {
+        val tmp = File(file.parentFile, "cats.json.tmp")
+        tmp.writeText(json.encodeToString(list))
+        if (!tmp.renameTo(file)) {
+            file.delete(); tmp.renameTo(file)
+        }
+    }
 }
+
+/** Ensures a cat has its attribute roll (deterministic from its id + catch time). */
+fun CatRecord.withAttrs(): CatRecord =
+    if (attrs != null) this else copy(attrs = AttributeRoller.roll(AttributeRoller.seedFor(id, caughtAt)))

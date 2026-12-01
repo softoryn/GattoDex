@@ -36,6 +36,7 @@ import com.gattodex.app.ui.EditorScreen
 import com.gattodex.app.ui.EntryScreen
 import com.gattodex.app.ui.GattoViewModel
 import com.gattodex.app.ui.HomeTab
+import com.gattodex.app.ui.ProfileScreen
 import com.gattodex.app.ui.SettingsScreen
 import com.gattodex.app.ui.Screen
 import com.gattodex.app.ui.theme.GattoTheme
@@ -109,7 +110,7 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
                 catQuery = vm.catQuery,
                 onCatQuery = { vm.catQuery = it },
                 onOpenEntry = vm::openEntry,
-                onCatClick = vm::editCat,
+                onCatClick = vm::openProfile,
                 onToggleFavorite = vm::toggleFavorite,
                 onSettings = vm::openSettings,
                 update = vm.update,
@@ -122,7 +123,7 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
                 cats = cats.filter { it.entryId == screen.entryId }
                     .sortedWith(compareByDescending<CatRecord> { it.favorite }.thenByDescending { it.caughtAt }),
                 onBack = vm::back,
-                onCatClick = vm::editCat,
+                onCatClick = vm::openProfile,
                 onToggleFavorite = vm::toggleFavorite,
                 onCamera = onCamera,
                 onGallery = onGallery,
@@ -139,6 +140,20 @@ private fun GattoApp(vm: GattoViewModel = viewModel()) {
                     onDelete = vm::deleteCurrent,
                     onToggleFavorite = vm::toggleDraftFavorite,
                 )
+            }
+            is Screen.Profile -> {
+                val cat = cats.firstOrNull { it.id == screen.catId }
+                if (cat == null) {
+                    androidx.compose.runtime.LaunchedEffect(screen) { vm.back() }
+                } else {
+                    ProfileScreen(
+                        cat = cat,
+                        reveal = screen.reveal,
+                        onBack = vm::back,
+                        onEdit = { vm.editCat(cat) },
+                        onToggleFavorite = { vm.toggleFavorite(cat) },
+                    )
+                }
             }
             Screen.Settings -> SettingsScreen(
                 catCount = cats.size,

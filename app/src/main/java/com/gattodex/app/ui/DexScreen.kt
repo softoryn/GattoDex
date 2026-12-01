@@ -361,7 +361,7 @@ private fun FavoriteChipCard(cat: CatRecord, onClick: () -> Unit) {
             .width(112.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(G.Card)
-            .border(1.dp, G.Gold.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+            .border(1.dp, rarityBorder(cat), RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(6.dp)
     ) {
@@ -386,7 +386,7 @@ fun CatCard(cat: CatRecord, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
         Modifier
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color(e.color).copy(alpha = 0.18f), G.Card)))
-            .border(1.dp, if (cat.favorite) G.Gold.copy(alpha = 0.55f) else G.Outline, shape)
+            .border(if ((cat.attrs?.rarity ?: 0) >= 2) 1.5.dp else 1.dp, rarityBorder(cat), shape)
             .clickable(onClick = onClick)
             .padding(top = 18.dp, start = 6.dp, end = 6.dp)
     ) {
@@ -402,6 +402,14 @@ fun CatCard(cat: CatRecord, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
                 overflow = TextOverflow.Ellipsis)
             Text("${dexNumber(e.number)} · ${e.name}", style = MaterialTheme.typography.bodySmall,
                 color = Color(e.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            cat.attrs?.let { a ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    TierTag(a.tier)
+                    a.weapon?.let { Text("  ${it.emoji}", style = MaterialTheme.typography.bodyMedium) }
+                    Spacer(Modifier.weight(1f))
+                    Text("⚡${a.power}", style = MaterialTheme.typography.labelMedium, color = G.Muted)
+                }
+            }
         }
     }
 }
@@ -503,4 +511,11 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
         )
     }
+}
+
+
+/** Border colour for a caught cat: its rarity (Common cats get a quiet outline). */
+fun rarityBorder(cat: CatRecord): Color {
+    val t = cat.attrs?.tier ?: return G.Outline
+    return if (t.ordinal == 0) (if (cat.favorite) G.Gold.copy(alpha = 0.5f) else G.Outline) else t.c().copy(alpha = 0.75f)
 }

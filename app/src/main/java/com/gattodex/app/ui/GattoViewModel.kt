@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import com.gattodex.app.data.Backup
 import com.gattodex.app.data.CatRecord
 import com.gattodex.app.data.CatRepository
+import com.gattodex.app.data.withAttrs
 import com.gattodex.app.data.Dex
 import com.gattodex.app.ml.CatClassifier
 import com.gattodex.app.names.NameGenerator
@@ -31,6 +32,7 @@ sealed interface Screen {
     data class Entry(val entryId: String) : Screen
     data object Edit : Screen
     data object Settings : Screen
+    data class Profile(val catId: String, val reveal: Boolean = false) : Screen
 }
 
 enum class HomeTab { DEX, MY_CATS }
@@ -59,6 +61,7 @@ data class Draft(
     val caughtAt: Long = System.currentTimeMillis(),
     val alternatives: List<Pair<String, Float>> = emptyList(),
     val favorite: Boolean = false,
+    val attrs: com.gattodex.app.data.Attributes? = null,
 )
 
 class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -257,6 +260,7 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
             catId = cat.id, photo = cat.photo, name = cat.name, entryId = cat.entryId,
             autoEntryId = cat.autoEntryId, confidence = cat.confidence, analyzing = false,
             isNew = false, style = NameStyle.FUNNY, caughtAt = cat.caughtAt, favorite = cat.favorite,
+            attrs = cat.attrs,
         )
         stack.add(Screen.Edit)
     }
@@ -286,15 +290,14 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
             autoEntryId = d.autoEntryId,
             confidence = d.confidence,
             favorite = d.favorite,
-        )
+            attrs = d.attrs,
+        ).withAttrs() // new catches roll their attributes here; edits keep the original roll
         viewModelScope.launch { repo.upsert(cat) }
         draft = null
         stack.removeAt(stack.lastIndex) // leave the editor without deleting the photo
         if (d.isNew) {
-            val top = current
-            if (!(top is Screen.Entry && top.entryId == cat.entryId)) stack.add(Screen.Entry(cat.entryId))
-            val e = Dex.get(cat.entryId)
-            Toast.makeText(app, "Gotcha! ${cat.name} was added to #%03d ${e.name}".format(e.number), Toast.LENGTH_SHORT).show()
+            // Big reveal: straight to the new cat's profile
+            stack.add(Screen.Profile(cat.id, reveal = true))
         }
     }
 
@@ -305,5 +308,11 @@ class GattoViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.delete(cat) }
         draft = null
         stack.removeAt(stack.lastIndex)
+        // also leave the deleted cat's profile
+        while (stack.size > 1 && (current as? Screen.Profile)?.catId == id) stack.removeAt(stack.lastIndex)
+    }
+
+    fun openProfile(cat: CatRecord) {
+        stack.add(Screen.Profile(cat.id))
     }
 }

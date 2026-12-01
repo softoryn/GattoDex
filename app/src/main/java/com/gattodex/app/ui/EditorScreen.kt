@@ -125,7 +125,7 @@ fun EditorScreen(
                 ) {
                     Icon(Icons.Filled.Check, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (draft.isNew) "Add to GattoDex" else "Save changes", style = MaterialTheme.typography.titleSmall)
+                    Text(if (draft.isNew) "Catch & reveal 🎲" else "Save changes", style = MaterialTheme.typography.titleSmall)
                 }
             }
         },
