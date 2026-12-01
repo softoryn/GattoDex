@@ -119,7 +119,7 @@ class CatEarShape(
         val e = with(density) { ear.toPx() }
         val w = size.width
         val h = size.height
-        val earW = (w * 0.2f).coerceAtMost(e * 3.2f)
+        val earW = (w * 0.17f).coerceAtMost(e * 2.6f)
         val lx = r * 0.85f
         val rx = w - lx - earW
         val path = androidx.compose.ui.graphics.Path().apply {

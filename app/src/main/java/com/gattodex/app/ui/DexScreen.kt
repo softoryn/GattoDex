@@ -381,14 +381,14 @@ private fun FavoriteChipCard(cat: CatRecord, onClick: () -> Unit) {
 @Composable
 fun CatCard(cat: CatRecord, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
     val e = Dex.get(cat.entryId)
-    val shape = remember { CatEarShape(corner = 20.dp, ear = 10.dp) }
+    val shape = remember { CatEarShape(corner = 20.dp, ear = 12.dp) }
     Column(
         Modifier
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color(e.color).copy(alpha = 0.18f), G.Card)))
             .border(1.dp, if (cat.favorite) G.Gold.copy(alpha = 0.55f) else G.Outline, shape)
             .clickable(onClick = onClick)
-            .padding(top = 16.dp, start = 6.dp, end = 6.dp)
+            .padding(top = 18.dp, start = 6.dp, end = 6.dp)
     ) {
         Box {
             AsyncImage(
@@ -432,14 +432,14 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
     val cover = cats?.filter { it.favorite }?.maxByOrNull { it.caughtAt } ?: cats?.maxByOrNull { it.caughtAt }
     val hasFavorite = cats?.any { it.favorite } == true
     val tint = Color(entry.color)
-    val shape = remember { CatEarShape(corner = 18.dp, ear = 9.dp) }
+    val shape = remember { CatEarShape(corner = 18.dp, ear = 11.dp) }
     Column(
         Modifier
             .clip(shape)
             .background(Brush.verticalGradient(listOf(tint.copy(alpha = if (caught) 0.26f else 0.05f), G.Card)))
             .border(1.dp, if (caught) tint.copy(alpha = 0.5f) else G.Outline, shape)
             .clickable(onClick = onClick)
-            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 17.dp)
+            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 19.dp)
     ) {
         Box(
             Modifier
