@@ -116,7 +116,7 @@ fun EntryScreen(
                                     .size(96.dp)
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(tint.copy(alpha = 0.10f))
-                                    .padding(6.dp),
+                                    .padding(10.dp),
                             )
                         } else {
                             AsyncImage(

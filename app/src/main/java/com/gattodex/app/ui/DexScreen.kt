@@ -457,7 +457,7 @@ private fun DexCard(entry: DexEntry, cats: List<CatRecord>?, onClick: () -> Unit
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                CatSilhouette(entry, tint, Modifier.fillMaxSize().padding(5.dp))
+                CatSilhouette(entry, tint, Modifier.fillMaxSize().padding(9.dp))
             }
             if (hasFavorite) {
                 Icon(
